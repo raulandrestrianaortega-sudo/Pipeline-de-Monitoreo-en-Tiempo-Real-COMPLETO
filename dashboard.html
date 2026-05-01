@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏭 Dashboard Monitoreo Tiempo Real</title>
+    <link rel="stylesheet" href="dashboard.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* ── Extensiones para tiempo real ── */
+        .rt-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #eafaf1;
+            color: #1e8449;
+            border: 1px solid #a9dfbf;
+            border-radius: 20px;
+            padding: 4px 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        .rt-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #27ae60;
+            animation: pulse 1.2s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%,100% { opacity: 1; transform: scale(1); }
+            50%      { opacity: 0.5; transform: scale(0.7); }
+        }
+
+        /* Pestañas de sensor */
+        .sensor-tabs {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 20px;
+        }
+        .sensor-tab {
+            padding: 6px 18px;
+            border: 1px solid #bdc3c7;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.9rem;
+            font-weight: 600;
+            background: #fff;
+            color: #7f8c8d;
+            transition: all .2s;
+        }
+        .sensor-tab:hover { border-color: #3498db; color: #3498db; }
+        .sensor-tab.active {
+            background: #3498db;
+            color: #fff;
+            border-color: #3498db;
+        }
+
+        /* Grid de sensores individuales */
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 14px;
+            margin-bottom: 30px;
+        }
+        .sensor-card {
+            background: #fff;
+            border-radius: 8px;
+            padding: 16px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+            border-left: 4px solid #3498db;
+            transition: transform .2s;
+        }
+        .sensor-card:hover { transform: translateY(-3px); }
+        .sensor-card.warn  { border-left-color: #f39c12; }
+        .sensor-card.crit  { border-left-color: #e74c3c; background: #fff8f8; }
+        .sensor-card .s-id   { font-size: 0.78rem; color: #95a5a6; font-weight: 600; letter-spacing: .5px; }
+        .sensor-card .s-line { font-size: 0.72rem; color: #bdc3c7; }
+        .sensor-card .s-val  { font-size: 1.8rem; font-weight: 700; color: #2c3e50; margin: 6px 0 2px; }
+        .sensor-card .s-val.warn { color: #e67e22; }
+        .sensor-card .s-val.crit { color: #e74c3c; }
+        .sensor-card .s-bar-wrap { height: 5px; background: #ecf0f1; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+        .sensor-card .s-bar-fill { height: 100%; border-radius: 3px; transition: width .5s; }
+
+        /* Chart histórico */
+        .rt-chart-section {
+            background: #fff;
+            border-radius: 8px;
+            padding: 25px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+        .rt-chart-section h3 {
+            color: #2c3e50;
+            margin-bottom: 8px;
+            font-size: 1.2rem;
+            border-bottom: 2px solid #3498db;
+            padding-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- HEADER -->
+        <header class="header">
+            <h1>🏭 Pipeline de Monitoreo en Tiempo Real</h1>
+            <p class="subtitle">Análisis de Sensores Industriales — Temperatura, Presión, Vibración</p>
+            <div class="status-bar">
+                <span id="status-count">Iniciando simulación...</span>
+                <div style="display:flex;gap:12px;align-items:center">
+                    <span class="rt-badge"><span class="rt-dot"></span>SIMULACIÓN EN VIVO</span>
+                    <span id="last-update">Última actualización: —</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- KPIs -->
+        <section class="kpi-section">
+            <div class="kpi-card" id="kpi-total">
+                <div class="kpi-title">Total Lecturas</div>
+                <div class="kpi-value" id="v-total">0</div>
+            </div>
+            <div class="kpi-card" id="kpi-alertas">
+                <div class="kpi-title">⚠️ Alertas</div>
+                <div class="kpi-value" id="v-alertas">0</div>
+            </div>
+            <div class="kpi-card" id="kpi-criticos">
+                <div class="kpi-title">🔴 Críticos</div>
+                <div class="kpi-value" id="v-criticos">0</div>
+            </div>
+            <div class="kpi-card" id="kpi-lineas">
+                <div class="kpi-title">🏢 Líneas Activas</div>
+                <div class="kpi-value" id="v-lineas">3</div>
+            </div>
+        </section>
+
+        <!-- PESTAÑAS + SENSORES INDIVIDUALES EN TIEMPO REAL -->
+        <div class="sensor-tabs">
+            <div class="sensor-tab active" onclick="switchTab('temperatura',this)">🌡️ Temperatura</div>
+            <div class="sensor-tab" onclick="switchTab('presion',this)">💨 Presión</div>
+            <div class="sensor-tab" onclick="switchTab('vibracion',this)">📳 Vibración</div>
+        </div>
+        <div class="sensor-grid" id="sensorGrid"></div>
+
+        <!-- GRÁFICO HISTÓRICO TIEMPO REAL -->
+        <div class="rt-chart-section">
+            <h3 id="rt-chart-title">🌡️ Temperatura — Histórico 60 segundos</h3>
+            <div style="position:relative;height:220px">
+                <canvas id="chartHistorico" role="img" aria-label="Histórico en tiempo real"></canvas>
+            </div>
+        </div>
+
+        <!-- CHARTS ORIGINALES -->
+        <section class="charts-grid">
+            <div class="chart-card">
+                <h3>📊 Promedio de Valores por Sensor</h3>
+                <canvas id="chartPromedio"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>📈 Distribución de Alertas por Nivel</h3>
+                <canvas id="chartAlertas"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>🌡️ Temperatura Promedio por Línea</h3>
+                <canvas id="chartTemperatura"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>💨 Presión Promedio por Línea</h3>
+                <canvas id="chartPresion"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>📳 Vibración Promedio por Línea</h3>
+                <canvas id="chartVibracion"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>🚨 Alertas por Sensor</h3>
+                <canvas id="chartAlertasSensor"></canvas>
+            </div>
+        </section>
+
+        <!-- TABLA DE ALERTAS -->
+        <section class="table-section">
+            <h3>📋 Últimas 10 Alertas Detectadas</h3>
+            <div class="table-container">
+                <table id="alertas-table">
+                    <thead>
+                        <tr>
+                            <th>Hora</th>
+                            <th>Sensor</th>
+                            <th>Línea</th>
+                            <th>Tipo</th>
+                            <th>Valor</th>
+                            <th>Nivel</th>
+                            <th>Mensaje</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="7" class="loading">Esperando alertas...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- TABLA DE ESTADÍSTICAS -->
+        <section class="table-section">
+            <h3>📊 Estadísticas de Ventana Actual (últimos 60 s)</h3>
+            <div class="table-container">
+                <table id="stats-table">
+                    <thead>
+                        <tr>
+                            <th>Sensor</th>
+                            <th>Línea</th>
+                            <th>Tipo</th>
+                            <th>Promedio</th>
+                            <th>Mínimo</th>
+                            <th>Máximo</th>
+                            <th>Desv.Est</th>
+                            <th>Lecturas</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr><td colspan="8" class="loading">Calculando...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- FOOTER -->
+        <footer class="footer">
+            <p>Pipeline de Monitoreo v1.0 | Kafka + Spark Streaming | Dashboard en tiempo real (simulación JS)</p>
+        </footer>
+    </div>
+
+    <script>
+    /* ====================================================
+       SIMULACIÓN DE SENSORES — idéntica a run_demo_local.py
+       ==================================================== */
+    const SENSORES = {
+        temperatura: {
+            ids:    ["TEMP_A1","TEMP_A2","TEMP_B1","TEMP_B2","TEMP_C1","TEMP_C2"],
+            lineas: ["LINEA_A","LINEA_A","LINEA_B","LINEA_B","LINEA_C","LINEA_C"],
+            media:72, desv:8, unidad:"°C", maxAlerta:90, maxCritico:100, minAlerta:50
+        },
+        presion: {
+            ids:    ["PRES_A1","PRES_A2","PRES_B1","PRES_B2","PRES_C1","PRES_C2"],
+            lineas: ["LINEA_A","LINEA_A","LINEA_B","LINEA_B","LINEA_C","LINEA_C"],
+            media:6, desv:1, unidad:"bar", maxAlerta:9, maxCritico:10.5, minAlerta:3
+        },
+        vibracion: {
+            ids:    ["VIB_A1","VIB_A2","VIB_B1","VIB_B2","VIB_C1","VIB_C2"],
+            lineas: ["LINEA_A","LINEA_A","LINEA_B","LINEA_B","LINEA_C","LINEA_C"],
+            media:2.5, desv:0.8, unidad:"mm/s", maxAlerta:5.5, maxCritico:7, minAlerta:0.1
+        }
+    };
+
+    const MAXHIST = 60;
+    let currentTab = "temperatura";
+    let totalReads = 0;
+    let alertCounts = { CRITICO:0, ALTO:0, BAJO:0 };
+    let allAlerts   = [];
+    let ciclos      = {};
+    let histBuf     = { temperatura:{}, presion:{}, vibracion:{} };
+    let chartInstances = {};
+
+    Object.keys(SENSORES).forEach(t => {
+        SENSORES[t].ids.forEach(id => { ciclos[id]=0; histBuf[t][id]=[]; });
+    });
+
+    /* Generador gaussiano Box-Muller */
+    function gauss(mu, sig) {
+        let u=0,v=0;
+        while(!u) u=Math.random();
+        while(!v) v=Math.random();
+        return mu + sig * Math.sqrt(-2*Math.log(u)) * Math.cos(2*Math.PI*v);
+    }
+
+    function genVal(tipo, sid) {
+        const c = SENSORES[tipo];
+        ciclos[sid]++;
+        let base = (tipo==="vibracion") ? c.media + 1.5*Math.sin(ciclos[sid]*0.1) : c.media;
+        let val  = base + gauss(0, c.desv*0.3);
+        if (Math.random() < 0.05) {
+            const sp = [c.maxAlerta*1.05, c.maxCritico*1.02, c.minAlerta*0.85];
+            val = sp[Math.floor(Math.random()*sp.length)];
+        }
+        return Math.round(val*1000)/1000;
+    }
+
+    function evalAlert(tipo, val) {
+        const c = SENSORES[tipo];
+        if (val >= c.maxCritico) return { nivel:"CRITICO", msg:`Valor crítico ${val} ≥ ${c.maxCritico}` };
+        if (val >= c.maxAlerta)  return { nivel:"ALTO",    msg:`Valor alto ${val} ≥ ${c.maxAlerta}` };
+        if (val <= c.minAlerta)  return { nivel:"BAJO",    msg:`Valor bajo ${val} ≤ ${c.minAlerta}` };
+        return null;
+    }
+
+    function sensorStatus(tipo, val) {
+        const c = SENSORES[tipo];
+        if (val >= c.maxCritico || val < c.minAlerta*0.7) return "crit";
+        if (val >= c.maxAlerta  || val <= c.minAlerta)    return "warn";
+        return "ok";
+    }
+
+    function sensorPct(tipo, val) {
+        const c = SENSORES[tipo];
+        return Math.min(100, Math.max(0,
+            ((val - c.minAlerta) / (c.maxCritico - c.minAlerta)) * 100
+        ));
+    }
+
+    function barColor(pct) {
+        if (pct > 85) return "#e74c3c";
+        if (pct > 65) return "#f39c12";
+        return "#27ae60";
+    }
+
+    /* ── Chart histórico ── */
+    const HIST_COLORS_MAP = {
+        temperatura: ["#ff6b6b","#c0392b","#e74c3c","#27ae60","#1e8449","#a9dfbf"],
+        presion:     ["#4ecdc4","#1abc9c","#16a085","#2980b9","#3498db","#5dade2"],
+        vibracion:   ["#f39c12","#e67e22","#d35400","#9b59b6","#8e44ad","#6c3483"]
+    };
+
+    const timeLabels = Array.from({length:MAXHIST}, (_,i) =>
+        i===MAXHIST-1 ? "ahora" : (MAXHIST-1-i)+"s"
+    );
+
+    let histChart = new Chart(document.getElementById("chartHistorico"), {
+        type: "line",
+        data: {
+            labels: timeLabels,
+            datasets: SENSORES.temperatura.ids.map((id,i) => ({
+                label: id,
+                data: Array(MAXHIST).fill(null),
+                borderColor: HIST_COLORS_MAP.temperatura[i],
+                backgroundColor: "transparent",
+                borderWidth: 1.8, pointRadius: 0, tension: 0.3
+            }))
+        },
+        options: {
+            responsive:true, maintainAspectRatio:false, animation:{duration:0},
+            plugins:{ legend:{ position:"bottom", labels:{ boxWidth:12, font:{size:11} } } },
+            scales:{
+                x:{ ticks:{font:{size:10}, maxTicksLimit:12}, grid:{color:"rgba(0,0,0,0.05)"} },
+                y:{ ticks:{font:{size:10}}, grid:{color:"rgba(0,0,0,0.05)"} }
+            }
+        }
+    });
+
+    /* ── Gráficos originales (helper) ── */
+    function crearGrafico(id, type, data, extra={}) {
+        if (chartInstances[id]) chartInstances[id].destroy();
+        chartInstances[id] = new Chart(document.getElementById(id), {
+            type, data,
+            options: {
+                responsive:true, maintainAspectRatio:true,
+                plugins:{ legend:{ display: type!=="bar" } },
+                scales: (type==="pie"||type==="doughnut") ? undefined : { y:{ beginAtZero:true } },
+                ...extra
+            }
+        });
+    }
+
+    /* ── Construir tarjetas de sensores ── */
+    function buildSensorGrid() {
+        const c    = SENSORES[currentTab];
+        const grid = document.getElementById("sensorGrid");
+        grid.innerHTML = "";
+        c.ids.forEach((id,i) => {
+            const h   = histBuf[currentTab][id];
+            const val = h.length ? h[h.length-1] : c.media;
+            const pct = sensorPct(currentTab, val);
+            const st  = sensorStatus(currentTab, val);
+            const fc  = barColor(pct);
+            const lineColors = {LINEA_A:"#3498db",LINEA_B:"#27ae60",LINEA_C:"#e67e22"};
+            const lc  = lineColors[c.lineas[i]] || "#95a5a6";
+
+            const card = document.createElement("div");
+            card.className = `sensor-card ${st==="ok"?"":st}`;
+            card.innerHTML = `
+                <div class="s-id">${id}</div>
+                <div class="s-line" style="color:${lc}">${c.lineas[i]}</div>
+                <div class="s-val ${st==="ok"?"":st}">${val.toFixed(2)} ${c.unidad}</div>
+                <div class="s-bar-wrap">
+                    <div class="s-bar-fill" style="width:${pct.toFixed(1)}%;background:${fc}"></div>
+                </div>`;
+            grid.appendChild(card);
+        });
+    }
+
+    /* ── Tabla de alertas ── */
+    function renderAlertTable() {
+        const tbody = document.querySelector("#alertas-table tbody");
+        if (!allAlerts.length) {
+            tbody.innerHTML = `<tr><td colspan="7" class="loading">Sin alertas aún...</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = allAlerts.slice(-10).reverse().map(a => `
+            <tr class="alert-${a.nivel.toLowerCase()}">
+                <td>${a.time}</td>
+                <td><strong>${a.sid}</strong></td>
+                <td>${a.linea}</td>
+                <td>${a.tipo}</td>
+                <td>${a.val.toFixed(2)} ${a.unidad}</td>
+                <td><span class="badge badge-${a.nivel.toLowerCase()}">${a.nivel}</span></td>
+                <td>${a.msg}</td>
+            </tr>`).join("");
+    }
+
+    /* ── Tabla de estadísticas (ventana de buffer) ── */
+    function renderStatsTable() {
+        const tbody = document.querySelector("#stats-table tbody");
+        const rows  = [];
+        Object.keys(SENSORES).forEach(tipo => {
+            const c = SENSORES[tipo];
+            c.ids.forEach((id,i) => {
+                const h = histBuf[tipo][id];
+                if (!h.length) return;
+                const mean = h.reduce((a,b)=>a+b,0)/h.length;
+                const mn   = Math.min(...h);
+                const mx   = Math.max(...h);
+                const std  = h.length>1 ? Math.sqrt(h.reduce((s,v)=>s+(v-mean)**2,0)/h.length) : 0;
+                rows.push({ id, linea:c.lineas[i], tipo, unidad:c.unidad,
+                    mean, mn, mx, std, n:h.length });
+            });
+        });
+        tbody.innerHTML = rows.slice(-18).map(r => `
+            <tr>
+                <td><strong>${r.id}</strong></td>
+                <td>${r.linea}</td>
+                <td>${r.tipo}</td>
+                <td>${r.mean.toFixed(2)}</td>
+                <td>${r.mn.toFixed(2)}</td>
+                <td>${r.mx.toFixed(2)}</td>
+                <td>${r.std.toFixed(2)}</td>
+                <td>${r.n}</td>
+            </tr>`).join("") || `<tr><td colspan="8" class="loading">Calculando...</td></tr>`;
+    }
+
+    /* ── Actualizar gráficos originales ── */
+    function updateOriginalCharts() {
+        // Últimos valores de cada sensor (todos los tipos)
+        const labels1=[], promedios=[], colores=[];
+        Object.keys(SENSORES).forEach(tipo => {
+            const col = tipo==="temperatura"?"#ff6b6b":tipo==="presion"?"#4ecdc4":"#95e1d3";
+            SENSORES[tipo].ids.forEach(id => {
+                const h = histBuf[tipo][id];
+                if (!h.length) return;
+                labels1.push(id);
+                promedios.push(Math.round(h.reduce((a,b)=>a+b,0)/h.length*100)/100);
+                colores.push(col);
+            });
+        });
+        crearGrafico("chartPromedio","bar",{
+            labels:labels1,
+            datasets:[{ label:"Promedio", data:promedios,
+                backgroundColor:colores, borderColor:"rgba(0,0,0,0.15)", borderWidth:1 }]
+        },{ indexAxis:"y" });
+
+        // Distribución de alertas
+        crearGrafico("chartAlertas","pie",{
+            labels:["BAJO","ALTO","CRÍTICO"],
+            datasets:[{ data:[Math.max(0,alertCounts.BAJO),Math.max(0,alertCounts.ALTO),Math.max(0,alertCounts.CRITICO)],
+                backgroundColor:["#ffd93d","#ff6b6b","#e74c3c"],
+                borderColor:"rgba(0,0,0,0.1)", borderWidth:2 }]
+        });
+
+        // Temperatura por línea
+        const tStats = {};
+        SENSORES.temperatura.ids.forEach((id,i)=>{
+            const l=SENSORES.temperatura.lineas[i], h=histBuf.temperatura[id];
+            if(!tStats[l]) tStats[l]=[];
+            if(h.length) tStats[l].push(h[h.length-1]);
+        });
+        const tLineas=Object.keys(tStats);
+        crearGrafico("chartTemperatura","line",{
+            labels:tLineas,
+            datasets:[{ label:"Temperatura (°C)",
+                data:tLineas.map(l=>Math.round(tStats[l].reduce((a,b)=>a+b,0)/tStats[l].length*100)/100),
+                borderColor:"#ff6b6b", backgroundColor:"rgba(255,107,107,0.1)",
+                borderWidth:3, fill:true, tension:0.4 }]
+        });
+
+        // Presión por línea
+        const pStats = {};
+        SENSORES.presion.ids.forEach((id,i)=>{
+            const l=SENSORES.presion.lineas[i], h=histBuf.presion[id];
+            if(!pStats[l]) pStats[l]=[];
+            if(h.length) pStats[l].push(h[h.length-1]);
+        });
+        const pLineas=Object.keys(pStats);
+        crearGrafico("chartPresion","line",{
+            labels:pLineas,
+            datasets:[{ label:"Presión (bar)",
+                data:pLineas.map(l=>Math.round(pStats[l].reduce((a,b)=>a+b,0)/pStats[l].length*100)/100),
+                borderColor:"#4ecdc4", backgroundColor:"rgba(78,205,196,0.1)",
+                borderWidth:3, fill:true, tension:0.4 }]
+        });
+
+        // Vibración por línea
+        const vStats = {};
+        SENSORES.vibracion.ids.forEach((id,i)=>{
+            const l=SENSORES.vibracion.lineas[i], h=histBuf.vibracion[id];
+            if(!vStats[l]) vStats[l]=[];
+            if(h.length) vStats[l].push(h[h.length-1]);
+        });
+        const vLineas=Object.keys(vStats);
+        crearGrafico("chartVibracion","line",{
+            labels:vLineas,
+            datasets:[{ label:"Vibración (mm/s)",
+                data:vLineas.map(l=>Math.round(vStats[l].reduce((a,b)=>a+b,0)/vStats[l].length*100)/100),
+                borderColor:"#95e1d3", backgroundColor:"rgba(149,225,211,0.1)",
+                borderWidth:3, fill:true, tension:0.4 }]
+        });
+
+        // Alertas por sensor
+        const sac={};
+        allAlerts.forEach(a=>{ sac[a.sid]=(sac[a.sid]||0)+1; });
+        if (Object.keys(sac).length) {
+            crearGrafico("chartAlertasSensor","bar",{
+                labels:Object.keys(sac),
+                datasets:[{ label:"Alertas", data:Object.values(sac),
+                    backgroundColor:"#ff6b6b", borderColor:"rgba(0,0,0,0.15)", borderWidth:1 }]
+            });
+        }
+    }
+
+    /* ── Actualizar gráfico histórico ── */
+    function updateHistChart() {
+        const c = SENSORES[currentTab];
+        histChart.data.datasets.forEach((ds,i) => {
+            const h = histBuf[currentTab][c.ids[i]];
+            ds.data = Array(MAXHIST-h.length).fill(null).concat(h);
+        });
+        histChart.update("none");
+    }
+
+    /* ── KPIs ── */
+    function updateKPIs() {
+        document.getElementById("v-total").textContent   = totalReads.toLocaleString();
+        document.getElementById("v-alertas").textContent = allAlerts.length;
+        document.getElementById("v-criticos").textContent= alertCounts.CRITICO;
+    }
+
+    /* ── TICK principal (cada 1 s) ── */
+    let tickCount = 0;
+    function tick() {
+        tickCount++;
+        const now     = new Date();
+        const timeStr = now.toTimeString().slice(0,8);
+
+        Object.keys(SENSORES).forEach(tipo => {
+            const c = SENSORES[tipo];
+            c.ids.forEach((id,i) => {
+                const val = genVal(tipo, id);
+                totalReads++;
+                histBuf[tipo][id].push(val);
+                if (histBuf[tipo][id].length > MAXHIST) histBuf[tipo][id].shift();
+
+                const al = evalAlert(tipo, val);
+                if (al) {
+                    alertCounts[al.nivel]++;
+                    allAlerts.push({ sid:id, linea:c.lineas[i], tipo, val,
+                        unidad:c.unidad, nivel:al.nivel, msg:al.msg, time:timeStr });
+                    if (allAlerts.length > 500) allAlerts.shift();
+                }
+            });
+        });
+
+        // Actualizaciones rápidas (cada tick)
+        updateHistChart();
+        buildSensorGrid();
+        updateKPIs();
+        renderAlertTable();
+
+        // Actualizaciones pesadas (cada 5 s)
+        if (tickCount % 5 === 0) {
+            updateOriginalCharts();
+            renderStatsTable();
+        }
+
+        document.getElementById("last-update").textContent =
+            "Última actualización: " + timeStr;
+        document.getElementById("status-count").textContent =
+            `📊 ${totalReads.toLocaleString()} lecturas | ⚠️ ${allAlerts.length} alertas | 🔴 ${alertCounts.CRITICO} críticos`;
+    }
+
+    /* ── Cambio de pestaña ── */
+    function switchTab(tab, el) {
+        currentTab = tab;
+        document.querySelectorAll(".sensor-tab").forEach(t => t.classList.remove("active"));
+        el.classList.add("active");
+        const names = { temperatura:"🌡️ Temperatura", presion:"💨 Presión", vibracion:"📳 Vibración" };
+        document.getElementById("rt-chart-title").textContent =
+            `${names[tab]} — Histórico 60 segundos`;
+
+        // Reconstruir datasets del gráfico histórico
+        const c = SENSORES[tab];
+        histChart.data.datasets = c.ids.map((id,i) => ({
+            label: id,
+            data: Array(MAXHIST).fill(null),
+            borderColor: HIST_COLORS_MAP[tab][i],
+            backgroundColor: "transparent",
+            borderWidth: 1.8, pointRadius: 0, tension: 0.3
+        }));
+        updateHistChart();
+        buildSensorGrid();
+    }
+
+    /* ── Arranque ── */
+    // Primer render de gráficos estáticos vacíos
+    crearGrafico("chartPromedio","bar",{labels:[],datasets:[{label:"Promedio",data:[]}]});
+    crearGrafico("chartAlertas","pie",{labels:["BAJO","ALTO","CRÍTICO"],datasets:[{data:[1,1,1],backgroundColor:["#ffd93d","#ff6b6b","#e74c3c"]}]});
+    crearGrafico("chartTemperatura","line",{labels:[],datasets:[{label:"Temperatura (°C)",data:[],borderColor:"#ff6b6b",backgroundColor:"rgba(255,107,107,0.1)",fill:true,tension:0.4}]});
+    crearGrafico("chartPresion","line",{labels:[],datasets:[{label:"Presión (bar)",data:[],borderColor:"#4ecdc4",backgroundColor:"rgba(78,205,196,0.1)",fill:true,tension:0.4}]});
+    crearGrafico("chartVibracion","line",{labels:[],datasets:[{label:"Vibración (mm/s)",data:[],borderColor:"#95e1d3",backgroundColor:"rgba(149,225,211,0.1)",fill:true,tension:0.4}]});
+    crearGrafico("chartAlertasSensor","bar",{labels:[],datasets:[{label:"Alertas",data:[],backgroundColor:"#ff6b6b"}]});
+
+    tick();
+    setInterval(tick, 1000);
+    </script>
+</body>
+</html>
